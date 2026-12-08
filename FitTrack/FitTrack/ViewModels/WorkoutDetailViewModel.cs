@@ -3,22 +3,34 @@ using CommunityToolkit.Mvvm.Input;
 using FitTrack.Models;
 using FitTrack.Services.Api;
 using FitTrack.Services.Interfaces;
+using FitTrack.Services.Offline;
 
 namespace FitTrack.ViewModels;
 
 /// <summary>
 /// Backs WorkoutDetailPage, used for both creating a new workout and editing an existing one.
 /// Which mode it is in depends on whether a WorkoutId was passed in via navigation.
-/// Saving goes to the API; the API's answer (validation errors, duplicates, 401) is shown here.
+///
+/// New workouts go through OfflineSyncService: saved by the API, or kept on this device when the
+/// API cannot be reached. Edits go straight to the API. A photo can be taken or chosen in both modes;
+/// every way that can fail (no camera, permission denied, upload refused) shows a message here.
 /// </summary>
 [QueryProperty(nameof(WorkoutId), "WorkoutId")]
 public partial class WorkoutDetailViewModel : ObservableObject
 {
     private readonly IWorkoutApiClient _api;
+    private readonly OfflineSyncService _offline;
+    private readonly IPhotoService _photos;
     private readonly ITokenStore _tokens;
     private readonly IAppNavigator _navigator;
 
     private Workout _workout = new();
+
+    // A photo chosen on this screen that has not been sent yet.
+    private string? _newPhotoPath;
+
+    // True when the user removed the photo the API already has.
+    private bool _removeServerPhoto;
 
     [ObservableProperty]
     private int workoutId;
@@ -53,12 +65,29 @@ public partial class WorkoutDetailViewModel : ObservableObject
     [ObservableProperty]
     private bool isSaving;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPhotoPreview))]
+    private ImageSource? photoSource;
+
+    /// <summary>Camera, gallery and upload problems, shown under the photo.</summary>
+    [ObservableProperty]
+    private string? photoMessage;
+
+    public bool HasPhotoPreview => PhotoSource is not null;
+
     public List<ActivityType> ActivityTypes { get; } = Enum.GetValues<ActivityType>().ToList();
     public List<IntensityLevel> IntensityLevels { get; } = Enum.GetValues<IntensityLevel>().ToList();
 
-    public WorkoutDetailViewModel(IWorkoutApiClient api, ITokenStore tokens, IAppNavigator navigator)
+    public WorkoutDetailViewModel(
+        IWorkoutApiClient api,
+        OfflineSyncService offline,
+        IPhotoService photos,
+        ITokenStore tokens,
+        IAppNavigator navigator)
     {
         _api = api;
+        _offline = offline;
+        _photos = photos;
         _tokens = tokens;
         _navigator = navigator;
     }
@@ -102,12 +131,54 @@ public partial class WorkoutDetailViewModel : ObservableObject
             DateLogged = existing.DateLogged;
             Notes = existing.Notes;
             IsRecurring = existing.IsRecurring;
+
+            if (existing.HasPhoto)
+                await ShowServerPhotoAsync(existing.Id);
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Failed to load workout: {ex}");
             ValidationMessage = "Couldn't load that workout.";
         }
+    }
+
+    private async Task ShowServerPhotoAsync(int id)
+    {
+        var photo = await _api.GetPhotoAsync(id);
+        if (photo.Success && photo.Value is { Length: > 0 } bytes)
+            PhotoSource = ImageSource.FromStream(() => new MemoryStream(bytes));
+        else if (!photo.IsNotFound)
+            PhotoMessage = "The photo couldn't be loaded.";
+    }
+
+    [RelayCommand]
+    private async Task TakePhotoAsync() => UsePhoto(await _photos.TakePhotoAsync());
+
+    [RelayCommand]
+    private async Task ChoosePhotoAsync() => UsePhoto(await _photos.PickPhotoAsync());
+
+    [RelayCommand]
+    private void RemovePhoto()
+    {
+        _newPhotoPath = null;
+        _removeServerPhoto = _workout.Id != 0 && _workout.HasPhoto;
+        PhotoSource = null;
+        PhotoMessage = null;
+    }
+
+    private void UsePhoto(PhotoPickResult result)
+    {
+        if (result.Path is null)
+        {
+            // Backing out of the camera is not an error; everything else says why there is no photo.
+            PhotoMessage = result.Error == PhotoError.Cancelled ? null : result.Message;
+            return;
+        }
+
+        _newPhotoPath = result.Path;
+        _removeServerPhoto = false;
+        PhotoMessage = null;
+        PhotoSource = ImageSource.FromFile(result.Path);
     }
 
     [RelayCommand]
@@ -143,33 +214,10 @@ public partial class WorkoutDetailViewModel : ObservableObject
         {
             IsSaving = true;
 
-            ApiResult result = _workout.Id == 0
-                ? await _api.CreateAsync(_workout)
-                : await _api.UpdateAsync(_workout);
-
-            if (result.Success)
-            {
-                await _navigator.GoBackAsync();
-                return;
-            }
-
-            if (result.IsUnauthorized)
-            {
-                // Token expired or rejected. The form stays as it is, underneath the login page.
-                await _tokens.ClearAsync();
-                await _navigator.GoToAsync(nameof(Views.LoginPage),
-                    new Dictionary<string, object> { { "Message", "Your session ended. Please log in to save." } });
-                return;
-            }
-
-            if (result.IsNotFound)
-            {
-                await _navigator.GoBackAsync();
-                return;
-            }
-
-            // 400 (field errors), 409 (duplicate), 429, 5xx, and no connection all land here.
-            ValidationMessage = result.ErrorMessage;
+            if (_workout.Id == 0)
+                await SaveNewAsync();
+            else
+                await SaveExistingAsync();
         }
         catch (Exception ex)
         {
@@ -180,6 +228,88 @@ public partial class WorkoutDetailViewModel : ObservableObject
         {
             IsSaving = false;
         }
+    }
+
+    private async Task SaveNewAsync()
+    {
+        var result = await _offline.CreateAsync(_workout, _newPhotoPath);
+
+        switch (result.Outcome)
+        {
+            case SaveOutcome.Saved:
+                if (!string.IsNullOrEmpty(result.Message))
+                    await _navigator.AlertAsync("Saved", result.Message);
+                await _navigator.GoBackAsync();
+                break;
+
+            case SaveOutcome.Queued:
+                await _navigator.AlertAsync("Saved on this device", result.Message ?? "Waiting to sync.");
+                await _navigator.GoBackAsync();
+                break;
+
+            case SaveOutcome.Unauthorized:
+                await SendToLoginAsync();
+                break;
+
+            default: // Rejected (400, 409) or ServerProblem (5xx)
+                ValidationMessage = result.Message;
+                break;
+        }
+    }
+
+    private async Task SaveExistingAsync()
+    {
+        var result = await _api.UpdateAsync(_workout);
+
+        if (result.IsUnauthorized)
+        {
+            await SendToLoginAsync();
+            return;
+        }
+
+        if (result.IsNotFound)
+        {
+            await _navigator.GoBackAsync();
+            return;
+        }
+
+        if (!result.Success)
+        {
+            // 400 (field errors), 409 (duplicate), 429, 5xx, and no connection all land here.
+            ValidationMessage = result.ErrorMessage;
+            return;
+        }
+
+        // The workout is saved. Now the photo, if the user changed it.
+        ApiResult? photoResult = null;
+        if (_newPhotoPath is not null)
+            photoResult = await _api.UploadPhotoAsync(_workout.Id, _newPhotoPath);
+        else if (_removeServerPhoto)
+            photoResult = await _api.DeletePhotoAsync(_workout.Id);
+
+        if (photoResult is { Success: false, IsNotFound: false })
+        {
+            if (photoResult.IsUnauthorized)
+            {
+                await SendToLoginAsync();
+                return;
+            }
+
+            // Stay on the form: pressing Save again retries only the photo (the workout is unchanged).
+            ValidationMessage = "The workout was saved, but the photo wasn't: "
+                + (photoResult.Problem?.Detail ?? photoResult.ErrorMessage);
+            return;
+        }
+
+        await _navigator.GoBackAsync();
+    }
+
+    private async Task SendToLoginAsync()
+    {
+        // Token expired or rejected. The form stays as it is, underneath the login page.
+        await _tokens.ClearAsync();
+        await _navigator.GoToAsync(nameof(Views.LoginPage),
+            new Dictionary<string, object> { { "Message", "Your session ended. Please log in to save." } });
     }
 
     [RelayCommand]

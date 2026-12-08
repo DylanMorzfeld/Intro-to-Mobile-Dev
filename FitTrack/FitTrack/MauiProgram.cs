@@ -1,8 +1,10 @@
-﻿using CommunityToolkit.Mvvm.Messaging;
+﻿using CommunityToolkit.Maui;
+using CommunityToolkit.Mvvm.Messaging;
 using FitTrack.Services;
 using FitTrack.Services.Api;
 using FitTrack.Services.Interfaces;
 using FitTrack.Services.Local;
+using FitTrack.Services.Offline;
 using FitTrack.ViewModels;
 using FitTrack.Views;
 using Microsoft.Extensions.Logging;
@@ -17,6 +19,7 @@ public static class MauiProgram
 
         builder
             .UseMauiApp<App>()
+            .UseMauiCommunityToolkit()
             .ConfigureFonts(fonts =>
             {
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
@@ -53,6 +56,12 @@ public static class MauiProgram
         builder.Services.AddTransient<WorkoutLogPage>();
         builder.Services.AddTransient<WorkoutDetailViewModel>();
         builder.Services.AddTransient<WorkoutDetailPage>();
+        builder.Services.AddTransient<PendingSyncViewModel>();
+        builder.Services.AddTransient<PendingSyncPage>();
+        builder.Services.AddSingleton<IPhotoService, MediaPickerPhotoService>();
+        builder.Services.AddSingleton<IPendingStore, SqlitePendingStore>();
+        builder.Services.AddSingleton<IPendingPhotoFiles, AppDataPendingPhotoFiles>();
+        builder.Services.AddSingleton<OfflineSyncService>();
         builder.Services.AddSingleton<IDietRepository, LocalDietRepository>();
         builder.Services.AddTransient<DietViewModel>();
         builder.Services.AddTransient<MealDetailViewModel>();

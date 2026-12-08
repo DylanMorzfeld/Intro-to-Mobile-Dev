@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 FitTrack.Api/Data/*.json
 FitTrack.Api/Data/*.tmp
 !FitTrack.Api/Data/*.seed.json
+
+# Uploaded workout photos (runtime data)
+FitTrack.Api/Data/photos/

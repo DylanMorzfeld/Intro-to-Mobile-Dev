@@ -10,4 +10,5 @@ public interface IAppNavigator
     Task GoToAsync(string route, IDictionary<string, object> parameters);
     Task GoBackAsync();
     Task<bool> ConfirmAsync(string title, string message, string accept, string cancel);
+    Task AlertAsync(string title, string message);
 }

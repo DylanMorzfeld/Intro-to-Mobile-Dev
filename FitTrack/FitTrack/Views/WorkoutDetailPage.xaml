@@ -34,6 +34,26 @@
             <Label Text="Notes" FontAttributes="Bold" />
             <Editor Text="{Binding Notes}" HeightRequest="100" AutoSize="TextChanges" />
 
+            <Label Text="Photo" FontAttributes="Bold" />
+            <Image Source="{Binding PhotoSource}"
+                   HeightRequest="200"
+                   Aspect="AspectFit"
+                   IsVisible="{Binding HasPhotoPreview}"
+                   SemanticProperties.Description="Workout photo" />
+            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+                <Button Grid.Column="0" Text="Take photo" Command="{Binding TakePhotoCommand}" />
+                <Button Grid.Column="1" Text="Choose" Command="{Binding ChoosePhotoCommand}" />
+                <Button Grid.Column="2" Text="Remove"
+                        Command="{Binding RemovePhotoCommand}"
+                        IsVisible="{Binding HasPhotoPreview}"
+                        BackgroundColor="LightGray"
+                        TextColor="Black" />
+            </Grid>
+            <Label Text="{Binding PhotoMessage}"
+                   TextColor="Red"
+                   FontSize="13"
+                   IsVisible="{Binding PhotoMessage, Converter={StaticResource IsNotNullOrEmptyConverter}}" />
+
             <!-- Only shown when SaveAsync sets a validation message (e.g. duration <= 0).
                  IsNotNullOrEmptyConverter keeps this show/hide logic out of the
                  ViewModel and code-behind, consistent with how CalorieProgressConverter

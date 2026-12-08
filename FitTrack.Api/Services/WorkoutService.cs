@@ -1,5 +1,6 @@
 ﻿using FitTrack.Api.DTOs;
 using FitTrack.Api.Models;
+using FitTrack.Api.Photos;
 using FitTrack.Api.Repositories;
 
 namespace FitTrack.Api.Services;
@@ -10,17 +11,19 @@ namespace FitTrack.Api.Services;
 /// </summary>
 public class WorkoutService : IWorkoutService
 {
-    // One critical section for every create and update. The duplicate check and the write must
-    // happen together: without this, two simultaneous identical POSTs can both pass the check
-    // before either one is saved. static because the service itself is created per request.
-    private static readonly SemaphoreSlim WriteLock = new(1, 1);
+    // One critical section for every change (shared with WorkoutPhotoService). The duplicate check
+    // and the write must happen together: without this, two simultaneous identical POSTs can both
+    // pass the check before either one is saved.
+    private static SemaphoreSlim WriteLock => WorkoutWriteLock.Instance;
 
     private readonly IWorkoutRepository _repository;
+    private readonly IPhotoStorage _photos;
     private readonly ILogger<WorkoutService> _logger;
 
-    public WorkoutService(IWorkoutRepository repository, ILogger<WorkoutService> logger)
+    public WorkoutService(IWorkoutRepository repository, IPhotoStorage photos, ILogger<WorkoutService> logger)
     {
         _repository = repository;
+        _photos = photos;
         _logger = logger;
     }
 
@@ -134,7 +137,8 @@ public class WorkoutService : IWorkoutService
             Intensity = request.Intensity!.Value,
             Notes = request.Notes,
             IsCompleted = request.IsCompleted,
-            IsRecurring = request.IsRecurring
+            IsRecurring = request.IsRecurring,
+            PhotoFileName = current.PhotoFileName   // editing the details never drops the photo
         };
 
         try
@@ -154,14 +158,27 @@ public class WorkoutService : IWorkoutService
 
     public async Task<ServiceOutcome> DeleteAsync(int id, CancellationToken cancellationToken)
     {
-        if (!await _repository.DeleteAsync(id, cancellationToken))
+        await WriteLock.WaitAsync(cancellationToken);
+        try
         {
-            _logger.LogWarning("Delete failed: workout {WorkoutId} was not found", id);
-            return ServiceOutcome.NotFound;
-        }
+            var existing = await _repository.GetByIdAsync(id, cancellationToken);
+            if (existing is null || !await _repository.DeleteAsync(id, cancellationToken))
+            {
+                _logger.LogWarning("Delete failed: workout {WorkoutId} was not found", id);
+                return ServiceOutcome.NotFound;
+            }
 
-        _logger.LogInformation("Deleted workout {WorkoutId}", id);
-        return ServiceOutcome.Success;
+            // The workout is gone, so its photo file must go too.
+            if (existing.PhotoFileName is { } photoFileName)
+                await _photos.DeleteAsync(photoFileName, CancellationToken.None);
+
+            _logger.LogInformation("Deleted workout {WorkoutId}", id);
+            return ServiceOutcome.Success;
+        }
+        finally
+        {
+            WriteLock.Release();
+        }
     }
 
     private static bool IsDuplicate(IReadOnlyList<Workout> existing, WorkoutRequest request, int? excludeId)
@@ -183,6 +200,7 @@ public class WorkoutService : IWorkoutService
         Notes = w.Notes,
         IsCompleted = w.IsCompleted,
         IsRecurring = w.IsRecurring,
+        HasPhoto = w.PhotoFileName is not null,
         CreatedUtc = w.CreatedUtc
     };
 }

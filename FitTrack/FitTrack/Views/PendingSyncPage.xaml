@@ -1,0 +1,59 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FitTrack.ViewModels"
+             xmlns:views="clr-namespace:FitTrack.Views"
+             x:Class="FitTrack.Views.PendingSyncPage"
+             x:DataType="vm:PendingSyncViewModel"
+             Title="Pending sync">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="16" RowSpacing="12">
+
+        <Label Grid.Row="0"
+               Text="These workouts are saved on this device. Retry when the API is reachable."
+               FontSize="13"
+               TextColor="Gray" />
+
+        <CollectionView Grid.Row="1"
+                        ItemsSource="{Binding Items}"
+                        SelectionMode="None"
+                        EmptyView="Nothing is waiting to sync.">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="vm:PendingItemViewModel">
+                    <Border Padding="12" Margin="0,0,0,10" StrokeShape="RoundRectangle 8">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="{Binding Title}" FontAttributes="Bold" />
+                            <Label Text="{Binding Detail}" FontSize="12" />
+                            <Label Text="{Binding StatusText}" FontSize="12" TextColor="DarkOrange" />
+                            <Label Text="{Binding Error}"
+                                   FontSize="12"
+                                   TextColor="Red"
+                                   IsVisible="{Binding HasError}" />
+                            <HorizontalStackLayout Spacing="8" Margin="0,6,0,0">
+                                <Button Text="Retry"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type views:PendingSyncPage}}, Path=BindingContext.RetryCommand}"
+                                        CommandParameter="{Binding .}" />
+                                <Button Text="Discard"
+                                        BackgroundColor="LightGray"
+                                        TextColor="Black"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type views:PendingSyncPage}}, Path=BindingContext.DiscardCommand}"
+                                        CommandParameter="{Binding .}" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <VerticalStackLayout Grid.Row="2" Spacing="8">
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+            <Label Text="{Binding StatusMessage}"
+                   IsVisible="{Binding StatusMessage, Converter={StaticResource IsNotNullOrEmptyConverter}}" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <Button Grid.Column="0" Text="Close" Command="{Binding CloseCommand}"
+                        BackgroundColor="LightGray" TextColor="Black" />
+                <Button Grid.Column="1" Text="Retry all" Command="{Binding RetryAllCommand}" />
+            </Grid>
+        </VerticalStackLayout>
+    </Grid>
+</ContentPage>

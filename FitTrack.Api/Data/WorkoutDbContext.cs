@@ -22,6 +22,7 @@ public class WorkoutDbContext : DbContext
             entity.Property(w => w.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(w => w.Intensity).HasConversion<string>().HasMaxLength(16).IsRequired();
             entity.Property(w => w.Notes).HasMaxLength(500);
+            entity.Property(w => w.PhotoFileName).HasMaxLength(64);
             entity.Property(w => w.CreatedUtc).IsRequired();
 
             // The database enforces the business rule too: one workout per type per day.

@@ -6,6 +6,7 @@ using FitTrack.Messages;
 using FitTrack.Models;
 using FitTrack.Services.Api;
 using FitTrack.Services.Interfaces;
+using FitTrack.Services.Offline;
 
 namespace FitTrack.ViewModels;
 
@@ -25,6 +26,7 @@ public partial class WorkoutLogViewModel : ObservableObject
     private readonly ITokenStore _tokens;
     private readonly IMessenger _messenger;
     private readonly IAppNavigator _navigator;
+    private readonly OfflineSyncService _offline;
 
     private CancellationTokenSource? _loadCts;
 
@@ -44,8 +46,25 @@ public partial class WorkoutLogViewModel : ObservableObject
     [ObservableProperty]
     private string authButtonText = "Log in";
 
-    public WorkoutLogViewModel(IWorkoutApiClient api, ITokenStore tokens, IMessenger messenger, IAppNavigator navigator)
+    /// <summary>Workouts saved on this device that the API has not received yet.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPending), nameof(PendingText))]
+    private int pendingCount;
+
+    public bool HasPending => PendingCount > 0;
+
+    public string PendingText => PendingCount == 1
+        ? "1 workout waiting to sync"
+        : $"{PendingCount} workouts waiting to sync";
+
+    public WorkoutLogViewModel(
+        IWorkoutApiClient api,
+        ITokenStore tokens,
+        IMessenger messenger,
+        IAppNavigator navigator,
+        OfflineSyncService offline)
     {
+        _offline = offline;
         _api = api;
         _tokens = tokens;
         _messenger = messenger;
@@ -66,6 +85,7 @@ public partial class WorkoutLogViewModel : ObservableObject
             IsBusy = true;
             ErrorMessage = null;
             await RefreshAuthStateAsync();
+            PendingCount = await _offline.CountPendingAsync();
 
             var result = await _api.GetAllAsync(cts.Token);
             if (cts.IsCancellationRequested)
@@ -102,6 +122,9 @@ public partial class WorkoutLogViewModel : ObservableObject
 
     /// <summary>Called by the page when it disappears, so a request never outlives its screen.</summary>
     public void CancelLoad() => _loadCts?.Cancel();
+
+    [RelayCommand]
+    private Task OpenPendingAsync() => _navigator.GoToAsync(nameof(Views.PendingSyncPage));
 
     [RelayCommand]
     private async Task AddWorkoutAsync()

@@ -102,6 +102,60 @@ public class WorkoutApiClient : IWorkoutApiClient
         }
     }
 
+    public async Task<ApiResult> UploadPhotoAsync(int workoutId, string filePath, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var stream = File.OpenRead(filePath);
+            using var file = new StreamContent(stream);
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                Path.GetExtension(filePath).Equals(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg");
+
+            // The API reads the part named "file". It checks the real image type itself.
+            using var form = new MultipartFormDataContent { { file, "file", Path.GetFileName(filePath) } };
+            using var response = await _http.PutAsync($"api/workouts/{workoutId}/photo", form, cancellationToken);
+
+            return response.IsSuccessStatusCode
+                ? ApiResult.Ok(response.StatusCode)
+                : ApiResult.Fail(response.StatusCode, await ApiJson.ReadProblemAsync(response, cancellationToken));
+        }
+        catch (Exception ex) when (ApiResult.IsNetworkFailure(ex, cancellationToken))
+        {
+            return ApiResult.NetworkFailure();
+        }
+    }
+
+    public async Task<ApiResult<byte[]>> GetPhotoAsync(int workoutId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await _http.GetAsync($"api/workouts/{workoutId}/photo", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return ApiResult<byte[]>.Fail(response.StatusCode, await ApiJson.ReadProblemAsync(response, cancellationToken));
+
+            return ApiResult<byte[]>.Ok(response.StatusCode, await response.Content.ReadAsByteArrayAsync(cancellationToken));
+        }
+        catch (Exception ex) when (ApiResult.IsNetworkFailure(ex, cancellationToken))
+        {
+            return ApiResult<byte[]>.NetworkFailure();
+        }
+    }
+
+    public async Task<ApiResult> DeletePhotoAsync(int workoutId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await _http.DeleteAsync($"api/workouts/{workoutId}/photo", cancellationToken);
+            return response.IsSuccessStatusCode
+                ? ApiResult.Ok(response.StatusCode)
+                : ApiResult.Fail(response.StatusCode, await ApiJson.ReadProblemAsync(response, cancellationToken));
+        }
+        catch (Exception ex) when (ApiResult.IsNetworkFailure(ex, cancellationToken))
+        {
+            return ApiResult.NetworkFailure();
+        }
+    }
+
     // The app's Workout and the API's WorkoutDto differ in two names: DateLogged/Date (the API stores
     // a date only) and ActivityType/Type.
     private static Workout ToModel(WorkoutDto dto) => new()
@@ -114,7 +168,8 @@ public class WorkoutApiClient : IWorkoutApiClient
         DateLogged = dto.Date.ToDateTime(TimeOnly.MinValue),
         Notes = dto.Notes,
         IsRecurring = dto.IsRecurring,
-        IsCompleted = dto.IsCompleted
+        IsCompleted = dto.IsCompleted,
+        HasPhoto = dto.HasPhoto
     };
 
     private static WorkoutRequestDto ToRequest(Workout workout) => new()

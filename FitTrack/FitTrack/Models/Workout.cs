@@ -75,4 +75,11 @@ public class Workout
     /// IsRecurring (which is about scheduling, not completion status).
     /// </summary>
     public bool IsCompleted { get; set; }
+
+    /// <summary>
+    /// True when the API has a photo for this workout (fetched separately). Comes from the API only,
+    /// so it is not a database column.
+    /// </summary>
+    [Ignore]
+    public bool HasPhoto { get; set; }
 }

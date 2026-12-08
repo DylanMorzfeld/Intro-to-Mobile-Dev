@@ -256,3 +256,32 @@ The tests only create and delete records whose notes start with `postman-test:` 
 - **App shows "Can't reach the API":** the API is not running, or you started it with the `http` profile instead of `https`.
 - **Login returns 429:** wait a minute (or restart the API).
 - **Everything is 401 after restarting the API:** log in again. The token is signed with the key in User Secrets; if you re-ran `--setup-auth` on a different machine the key differs.
+
+---
+
+## 🏁 Final Project: Photos + Offline Sync
+
+Option 1 (extend FitTrack). Docs: [Proposal](docs/Proposal.md) · [Developer documentation](docs/DeveloperDocumentation.md) · [Test scenarios](docs/TestScenarios.md) · [Video script](docs/VideoScript.md).
+
+**Feature 1, workout photos.** On the workout form, **Take photo** (camera) or **Choose** (gallery), preview, and save. The photo is uploaded to the API (`PUT /api/workouts/{id}/photo`, JPEG or PNG up to 5 MB, checked by file signature) and shown when the workout is opened. The list marks workouts that have a photo. Handled failures: camera permission denied, no camera, cancelled, bad or oversized photo, API unreachable, expired login.
+
+**Feature 2, offline save and sync.** If the API cannot be reached when a new workout is saved, it is kept on the device (with a copy of its photo). The list shows "N workouts waiting to sync"; the **Pending sync** screen offers Retry all, Retry and Discard. Only network failures are queued; duplicates and validation errors are shown on the form. A retry never creates a workout twice. A refused item stays with its reason.
+
+**Photo endpoints**
+
+| Method | URL | Auth | Results |
+|---|---|---|---|
+| GET | `/api/workouts/{id}/photo` | none | 200 image, 404 |
+| PUT | `/api/workouts/{id}/photo` (multipart field `file`) | required | 204, 400, 404, 413, 415 |
+| DELETE | `/api/workouts/{id}/photo` | required | 204, 404 |
+
+Photos are stored in `FitTrack.Api/Data/photos` (git-ignored; override with `Photos:Directory`). After pulling this version, apply the new migration by starting the API (migrations apply on startup with `DataSource = SqlServer`).
+
+**Android:** the camera permission and the `IMAGE_CAPTURE` query are in `Platforms/Android/AndroidManifest.xml`. The emulator needs a camera (Extended controls > Camera, or a virtual scene camera).
+
+**Authentication still works.** Photo upload/delete need the same token as other writes; the queue sends the saved token and an expired token sends the user to login. Setup (secrets, `--setup-auth`) is the Project 4 section above. Demo credentials: this repo does not contain any. Create your own user name and password with `--setup-auth`; they are stored only in User Secrets.
+
+**Run the tests:** from the repo root, `dotnet test FitTrack.Tests` (xUnit: API service rules, photo handling, API over HTTP with login on and off, and the offline queue logic).
+
+### AI Use Note
+I used Claude (Anthropic) as a coding assistant for this project: planning the two features, writing the API photo endpoints, the xUnit tests, the MAUI photo and offline-sync code, and these docs. I reviewed the code, built and ran it, and can explain every part of it, including the photo validation, the lock-protected duplicate rule, and the idempotent sync. Secrets (SQL password, signing key, demo password) are not in Git.

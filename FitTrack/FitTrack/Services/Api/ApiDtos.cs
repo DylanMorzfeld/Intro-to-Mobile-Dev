@@ -23,5 +23,6 @@ public class WorkoutRequestDto
 public class WorkoutDto : WorkoutRequestDto
 {
     public int Id { get; set; }
+    public bool HasPhoto { get; set; }
     public DateTime CreatedUtc { get; set; }
 }

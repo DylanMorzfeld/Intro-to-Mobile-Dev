@@ -17,5 +17,8 @@ public class WorkoutResponse
     public string? Notes { get; set; }
     public bool IsCompleted { get; set; }
     public bool IsRecurring { get; set; }
+
+    /// <summary>True when a photo is stored. Fetch it from GET api/workouts/{id}/photo.</summary>
+    public bool HasPhoto { get; set; }
     public DateTime CreatedUtc { get; set; }
 }

@@ -52,4 +52,13 @@ public class Workout
 
     /// <summary>Set by the service when the workout is created; never changes after that.</summary>
     public DateTime CreatedUtc { get; set; }
+
+    /// <summary>
+    /// Name of the stored photo file (a generated id plus .jpg or .png), or null when the workout
+    /// has no photo. Never sent to clients: they see HasPhoto and fetch api/workouts/{id}/photo.
+    /// </summary>
+    public string? PhotoFileName { get; set; }
+
+    /// <summary>A copy, so the service can change one field without touching the stored instance.</summary>
+    public Workout Clone() => (Workout)MemberwiseClone();
 }

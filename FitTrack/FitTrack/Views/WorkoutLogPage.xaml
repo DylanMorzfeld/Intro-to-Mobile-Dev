@@ -72,6 +72,11 @@
                                 </VerticalStackLayout>
 
                                 <HorizontalStackLayout Grid.Column="2" Spacing="8" VerticalOptions="Center">
+                                    <Label Text="📷"
+                                           FontSize="16"
+                                           IsVisible="{Binding HasPhoto}"
+                                           VerticalOptions="Center"
+                                           SemanticProperties.Description="Has a photo" />
                                     <Label Text="✓"
                                            TextColor="MediumSeaGreen"
                                            FontAttributes="Bold"
@@ -92,6 +97,12 @@
         </RefreshView>
 
         <VerticalStackLayout Grid.Row="1">
+            <Button Text="{Binding PendingText}"
+                    Command="{Binding OpenPendingCommand}"
+                    IsVisible="{Binding HasPending}"
+                    Margin="16,8,16,0"
+                    BackgroundColor="Orange"
+                    TextColor="Black" />
             <Label Text="{Binding ErrorMessage}"
                    TextColor="{StaticResource DangerColor}"
                    Margin="16,8,16,0"

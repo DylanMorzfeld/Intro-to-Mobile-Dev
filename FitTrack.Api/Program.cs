@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using FitTrack.Api.Auth;
 using FitTrack.Api.Data;
+using FitTrack.Api.Photos;
 using FitTrack.Api.Repositories;
 using FitTrack.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -61,6 +62,12 @@ switch (dataSource)
 }
 
 builder.Services.AddScoped<IWorkoutService, WorkoutService>();
+
+// --- Workout photos: files in Data/photos (git-ignored), or the folder set in Photos:Directory ---
+builder.Services.AddSingleton<IPhotoStorage>(_ => new FilePhotoStorage(
+    builder.Configuration["Photos:Directory"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, "Data", "photos")));
+builder.Services.AddScoped<IWorkoutPhotoService, WorkoutPhotoService>();
 
 // --- Authentication: reads stay public; writes need a JWT only when Authentication:Enabled is true ---
 builder.Services.Configure<AuthSettings>(builder.Configuration.GetSection("Authentication"));
@@ -176,3 +183,6 @@ app.Logger.LogInformation(
     authSettings.Enabled ? "ON (POST, PUT, and DELETE require a valid token)" : "OFF (anyone can write)");
 
 app.Run();
+
+// Lets the test project start the whole API in memory (WebApplicationFactory<Program>).
+public partial class Program { }
